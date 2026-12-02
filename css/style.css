@@ -164,3 +164,5 @@ details p{margin:12px 0 0;color:var(--muted)}
 .cta-box p{margin:0 0 20px}
 .table-wrap{overflow-x:auto}
 @media (max-width:900px){.article h1{font-size:28px}}
+.page-title{font-size:36px;font-weight:900;color:var(--blue);margin:0}
+.article ol li,.article ul li{margin:6px 0}
