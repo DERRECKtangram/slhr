@@ -1,6 +1,6 @@
-// admin.slhrtw.com：上力國際瀏覽紀錄後台
-// 只有通過 Cloudflare Access 登入的人看得到；沒有設定或驗證失敗一律拒絕。
-// 環境變數：TEAM_DOMAIN（例如 https://xxx.cloudflareaccess.com）、POLICY_AUD（Access 應用程式的 AUD）
+// admin.slhrtw.com：上力國際瀏覽紀錄後台（自建登入，不依賴 Zero Trust）
+// 登入 = Email + 密碼（PBKDF2）+ 驗證器 App 6 位數動態碼（TOTP）
+// 首次設定 / 重設：用一次性設定連結 /setup?t=...（存於 admin_setup，雜湊、限時、用過即失效）
 // D1 綁定：DB（slhr-analytics）
 
 const HEADERS = {
@@ -9,48 +9,185 @@ const HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Robots-Tag': 'noindex, nofollow',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
+const COOKIE = '__Host-slhr_s';
+const SESSION_HOURS = 12;
+const MAX_FAIL = 5, FAIL_WINDOW = 15 * 60e3;
+const enc = new TextEncoder();
 
-let certCache = { at: 0, keys: [] };
-
-function b64urlDecode(s) {
-  s = s.replace(/-/g, '+').replace(/_/g, '/');
-  while (s.length % 4) s += '=';
-  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const SCHEMA = [
+  'CREATE TABLE IF NOT EXISTS admin_users (email TEXT PRIMARY KEY, pw_salt TEXT NOT NULL, pw_hash TEXT NOT NULL, totp_secret TEXT NOT NULL, last_step INTEGER NOT NULL DEFAULT 0, created_ts INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS admin_sessions (id_hash TEXT PRIMARY KEY, email TEXT NOT NULL, exp INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS admin_fail (k TEXT NOT NULL, ts INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS admin_fail_k ON admin_fail (k, ts)',
+  'CREATE TABLE IF NOT EXISTS admin_setup (token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, exp INTEGER NOT NULL, totp_secret TEXT NOT NULL DEFAULT \'\')',
+];
+let schemaReady = false;
+async function ensureSchema(env) {
+  if (schemaReady) return;
+  await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
+  schemaReady = true;
 }
 
-async function accessKeys(team) {
-  if (Date.now() - certCache.at < 3600e3 && certCache.keys.length) return certCache.keys;
-  const res = await fetch(team + '/cdn-cgi/access/certs');
-  const json = await res.json();
-  certCache = { at: Date.now(), keys: json.keys || [] };
-  return certCache.keys;
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+const rand = n => crypto.getRandomValues(new Uint8Array(n));
+const sha256 = async s => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+function eqStr(a, b) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
+
+async function pbkdf2(password, saltHex) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const salt = Uint8Array.from(saltHex.match(/../g).map(h => parseInt(h, 16)));
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, key, 256));
 }
 
-async function verifyAccess(request, env) {
-  const team = (env.TEAM_DOMAIN || '').replace(/\/$/, '');
-  const aud = env.POLICY_AUD || '';
-  const token = request.headers.get('Cf-Access-Jwt-Assertion');
-  if (!team || !aud || !token) return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  let header, payload;
-  try {
-    header = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[0])));
-    payload = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
-  } catch { return null; }
-  if (header.alg !== 'RS256') return null;
-  const jwk = (await accessKeys(team)).find(k => k.kid === header.kid);
-  if (!jwk) return null;
-  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlDecode(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
-  if (!ok) return null;
-  const now = Math.floor(Date.now() / 1000);
-  const auds = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-  if (!auds.includes(aud) || payload.exp < now || payload.iss !== team) return null;
-  return payload.email || 'user';
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32encode(bytes) { let bits = 0, val = 0, out = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; }
+function b32decode(s) { s = s.replace(/[^A-Z2-7]/gi, '').toUpperCase(); let bits = 0, val = 0; const out = []; for (const c of s) { val = (val << 5) | B32.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return new Uint8Array(out); }
+async function totpAt(secret, step) {
+  const key = await crypto.subtle.importKey('raw', b32decode(secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const msg = new Uint8Array(8); let x = step; for (let i = 7; i >= 0; i--) { msg[i] = x & 255; x = Math.floor(x / 256); }
+  const h = new Uint8Array(await crypto.subtle.sign('HMAC', key, msg));
+  const o = h[19] & 15;
+  const n = ((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
+  return String(n % 1e6).padStart(6, '0');
+}
+// 回傳符合的時間步（允許前後 30 秒誤差），不符合回傳 0
+async function checkTotp(secret, code, lastStep = 0) {
+  if (!/^\d{6}$/.test(code)) return 0;
+  const now = Math.floor(Date.now() / 30000);
+  for (const s of [now, now - 1, now + 1]) if (s > lastStep && eqStr(await totpAt(secret, s), code)) return s;
+  return 0;
+}
+
+function clientKey(request) { return request.headers.get('CF-Connecting-IP') || 'unknown'; }
+async function tooMany(env, keys) {
+  const since = Date.now() - FAIL_WINDOW;
+  for (const k of keys) {
+    const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM admin_fail WHERE k = ? AND ts > ?').bind(k, since).first();
+    if (r && r.n >= MAX_FAIL) return true;
+  }
+  return false;
+}
+async function recordFail(env, keys) {
+  const now = Date.now();
+  await env.DB.batch([env.DB.prepare('DELETE FROM admin_fail WHERE ts < ?').bind(now - 864e5), ...keys.map(k => env.DB.prepare('INSERT INTO admin_fail (k, ts) VALUES (?, ?)').bind(k, now))]);
+}
+
+function getCookie(request, name) {
+  const c = request.headers.get('Cookie') || '';
+  for (const part of c.split(/;\s*/)) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i) === name) return part.slice(i + 1); }
+  return '';
+}
+async function currentUser(request, env) {
+  const tok = getCookie(request, COOKIE);
+  if (!/^[0-9a-f]{64}$/.test(tok)) return null;
+  const row = await env.DB.prepare('SELECT email, exp FROM admin_sessions WHERE id_hash = ?').bind(await sha256(tok)).first();
+  if (!row || row.exp < Date.now()) return null;
+  return row.email;
+}
+async function newSession(env, email) {
+  const tok = hex(rand(32));
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM admin_sessions WHERE exp < ?').bind(now),
+    env.DB.prepare('INSERT INTO admin_sessions (id_hash, email, exp) VALUES (?, ?, ?)').bind(await sha256(tok), email, now + SESSION_HOURS * 3600e3),
+  ]);
+  return `${COOKIE}=${tok}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${SESSION_HOURS * 3600}`;
+}
+
+function respond(body, type, status = 200, extra = {}) {
+  return new Response(body, { status, headers: { ...HEADERS, 'Content-Type': type, ...extra } });
+}
+const redirect = (to, extra = {}) => new Response(null, { status: 303, headers: { ...HEADERS, Location: to, ...extra } });
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function page(title, inner, status = 200) {
+  return respond(`<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${esc(title)}｜上力國際後台</title><link rel="stylesheet" href="/app.css"></head><body><header class="top"><div class="wrap"><strong>上力國際</strong> 網站瀏覽後台</div></header><main class="wrap"><div class="auth">${inner}</div></main></body></html>`, 'text/html; charset=utf-8', status);
+}
+function sameOrigin(request) {
+  const o = request.headers.get('Origin');
+  return o && o === new URL(request.url).origin;
+}
+
+function loginPage(msg = '', status = 200) {
+  return page('登入', `<h1>登入後台</h1>${msg ? `<div class="err">${esc(msg)}</div>` : ''}
+<form method="post" action="/login" autocomplete="on">
+<label for="e">Email</label><input id="e" name="email" type="email" autocomplete="username" required>
+<label for="p">密碼</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+<label for="c">驗證器 App 上的 6 位數字</label><input id="c" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+<button type="submit">登入</button></form>`, status);
+}
+
+async function handleLogin(request, env) {
+  if (!sameOrigin(request)) return loginPage('請重新整理頁面後再試一次。', 400);
+  const f = await request.formData();
+  const email = String(f.get('email') || '').trim().toLowerCase().slice(0, 200);
+  const password = String(f.get('password') || '').slice(0, 200);
+  const code = String(f.get('code') || '').replace(/\s/g, '');
+  const keys = ['ip:' + await sha256(clientKey(request)), 'em:' + email];
+  if (await tooMany(env, keys)) return loginPage('錯誤次數太多，請 15 分鐘後再試。', 429);
+  const u = await env.DB.prepare('SELECT * FROM admin_users WHERE email = ?').bind(email).first();
+  const fakeSalt = '00'.repeat(16);
+  const h = await pbkdf2(password, u ? u.pw_salt : fakeSalt);
+  const pwOk = !!u && eqStr(h, u.pw_hash);
+  const step = pwOk ? await checkTotp(u.totp_secret, code, u.last_step) : 0;
+  if (!pwOk || !step) { await recordFail(env, keys); return loginPage('Email、密碼或驗證碼不正確。', 401); }
+  await env.DB.prepare('UPDATE admin_users SET last_step = ? WHERE email = ?').bind(step, email).run();
+  return redirect('/', { 'Set-Cookie': await newSession(env, email) });
+}
+
+async function setupRow(env, t) {
+  if (!/^[0-9a-f]{48}$/.test(t)) return null;
+  const row = await env.DB.prepare('SELECT * FROM admin_setup WHERE token_hash = ?').bind(await sha256(t)).first();
+  return row && row.exp > Date.now() ? row : null;
+}
+function setupPage(t, row, msg = '', status = 200) {
+  const key = row.totp_secret.replace(/(.{4})/g, '$1 ').trim();
+  const uri = `otpauth://totp/${encodeURIComponent('上力後台:' + row.email)}?secret=${row.totp_secret}&issuer=${encodeURIComponent('上力後台')}&digits=6&period=30`;
+  return page('設定登入', `<h1>設定後台登入</h1><p>帳號：<b>${esc(row.email)}</b></p>${msg ? `<div class="err">${esc(msg)}</div>` : ''}
+<ol class="steps"><li>手機安裝 <b>Google Authenticator</b>（或 Microsoft Authenticator）。</li><li>在 App 點「＋」→「輸入設定金鑰」，名稱填「上力後台」，金鑰填下面這串（空格可不打），類型選「時間型」。用手機開這頁也可以直接點<a href="${esc(uri)}">加入驗證器</a>。</li><li>設定密碼，並輸入 App 上目前顯示的 6 位數字。</li></ol>
+<div class="key">${esc(key)}</div>
+<form method="post" action="/setup">
+<input type="hidden" name="t" value="${esc(t)}">
+<label for="p1">設定密碼（至少 10 個字）</label><input id="p1" name="p1" type="password" autocomplete="new-password" minlength="10" required>
+<label for="p2">再輸入一次密碼</label><input id="p2" name="p2" type="password" autocomplete="new-password" minlength="10" required>
+<label for="c">驗證器 App 上的 6 位數字</label><input id="c" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+<button type="submit">完成設定</button></form>`, status);
+}
+async function handleSetup(request, env, url) {
+  const invalid = () => page('連結無效', '<h1>設定連結無效</h1><p>這個設定連結已經用過或過期了。需要重設請聯絡網站管理人員。</p>', 410);
+  if (request.method === 'GET') {
+    const t = url.searchParams.get('t') || '';
+    const row = await setupRow(env, t);
+    if (!row) return invalid();
+    if (!row.totp_secret) {
+      row.totp_secret = b32encode(rand(20));
+      await env.DB.prepare('UPDATE admin_setup SET totp_secret = ? WHERE token_hash = ?').bind(row.totp_secret, row.token_hash).run();
+    }
+    return setupPage(t, row);
+  }
+  if (!sameOrigin(request)) return invalid();
+  const f = await request.formData();
+  const t = String(f.get('t') || '');
+  const keys = ['ip:' + await sha256(clientKey(request))];
+  if (await tooMany(env, keys)) return page('請稍候', '<h1>錯誤次數太多</h1><p>請 15 分鐘後再試。</p>', 429);
+  const row = await setupRow(env, t);
+  if (!row || !row.totp_secret) return invalid();
+  const p1 = String(f.get('p1') || ''), p2 = String(f.get('p2') || '');
+  if (p1.length < 10 || p1.length > 200) return setupPage(t, row, '密碼至少要 10 個字。', 400);
+  if (p1 !== p2) return setupPage(t, row, '兩次輸入的密碼不一樣。', 400);
+  const step = await checkTotp(row.totp_secret, String(f.get('code') || '').replace(/\s/g, ''));
+  if (!step) { await recordFail(env, keys); return setupPage(t, row, '驗證碼不正確，請確認手機時間正確，並輸入 App 上「目前」的數字。', 400); }
+  const salt = hex(rand(16));
+  const hash = await pbkdf2(p1, salt);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO admin_users (email, pw_salt, pw_hash, totp_secret, last_step, created_ts) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET pw_salt = excluded.pw_salt, pw_hash = excluded.pw_hash, totp_secret = excluded.totp_secret, last_step = excluded.last_step').bind(row.email, salt, hash, row.totp_secret, step, Date.now()),
+    env.DB.prepare('DELETE FROM admin_setup WHERE token_hash = ?').bind(row.token_hash),
+    env.DB.prepare('DELETE FROM admin_sessions WHERE email = ?').bind(row.email),
+  ]);
+  return redirect('/', { 'Set-Cookie': await newSession(env, row.email) });
 }
 
 function taipeiDay(ts) {
@@ -75,22 +212,31 @@ async function stats(env, days) {
   return { today, since, days, daily, pages, refs, devices, countries, journeys, leadsDaily, leadsMethod };
 }
 
-function respond(body, type, status = 200) {
-  return new Response(body, { status, headers: { ...HEADERS, 'Content-Type': type } });
-}
 
 export default {
   async fetch(request, env) {
-    const user = await verifyAccess(request, env).catch(() => null);
-    if (!user) return respond('需要登入才能查看。', 'text/plain; charset=utf-8', 403);
     const url = new URL(request.url);
+    if (url.protocol !== 'https:') return respond('HTTPS only', 'text/plain', 400);
+    await ensureSchema(env);
+    if (url.pathname === '/app.css') return respond(APP_CSS, 'text/css; charset=utf-8');
+    if (url.pathname === '/setup') return handleSetup(request, env, url);
+    if (url.pathname === '/login') return request.method === 'POST' ? handleLogin(request, env) : loginPage();
+    if (url.pathname === '/logout') {
+      const tok = getCookie(request, COOKIE);
+      if (/^[0-9a-f]{64}$/.test(tok)) await env.DB.prepare('DELETE FROM admin_sessions WHERE id_hash = ?').bind(await sha256(tok)).run();
+      return redirect('/login', { 'Set-Cookie': `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0` });
+    }
+    const user = await currentUser(request, env);
+    if (!user) {
+      if (url.pathname.startsWith('/api/')) return respond('{"error":"login"}', 'application/json', 401);
+      return redirect('/login');
+    }
     if (url.pathname === '/api/stats') {
       const d = parseInt(url.searchParams.get('days') || '30', 10);
       const days = [1, 7, 30, 90].includes(d) ? d : 30;
       return respond(JSON.stringify({ user, ...(await stats(env, days)) }), 'application/json; charset=utf-8');
     }
     if (url.pathname === '/app.js') return respond(APP_JS, 'text/javascript; charset=utf-8');
-    if (url.pathname === '/app.css') return respond(APP_CSS, 'text/css; charset=utf-8');
     if (url.pathname === '/' || url.pathname === '/index.html') return respond(INDEX_HTML, 'text/html; charset=utf-8');
     return respond('Not found', 'text/plain; charset=utf-8', 404);
   },
@@ -109,7 +255,7 @@ const INDEX_HTML = `<!doctype html>
 <header class="top">
   <div class="wrap row">
     <div><strong>上力國際</strong> 網站瀏覽後台</div>
-    <div class="who" id="who"></div>
+    <div class="who"><span id="who"></span>　<a href="/logout">登出</a></div>
   </div>
 </header>
 <main class="wrap">
@@ -154,7 +300,8 @@ const INDEX_HTML = `<!doctype html>
 const APP_CSS = `:root{--blue:#0070C1;--ink:#1F2933;--muted:#52606D;--line:#E4E7EB;--bg:#F5F7FA;--ok:#00873C;--amber:#F2A33A}
 *{box-sizing:border-box}body{margin:0;font-family:"Noto Sans TC",system-ui,-apple-system,"Microsoft JhengHei",sans-serif;color:var(--ink);background:var(--bg);font-size:15px;line-height:1.6}
 .wrap{max-width:1200px;margin:0 auto;padding:0 20px}.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
-.top{background:#0B2340;color:#fff;padding:12px 0}.who{font-size:13px;color:#C9D8E8}
+.top{background:#0B2340;color:#fff;padding:12px 0}.who{font-size:13px;color:#C9D8E8}.who a{color:#fff}
+.auth{max-width:420px;margin:48px auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:24px}.auth h1{font-size:22px;margin-bottom:8px}.auth label{display:block;margin:14px 0 4px;font-weight:600;font-size:14px}.auth input{width:100%;font:inherit;padding:10px;border:1px solid #CBD2D9;border-radius:8px}.auth button{margin-top:18px;width:100%;font:inherit;font-weight:700;padding:12px;border:0;border-radius:8px;background:var(--blue);color:#fff;cursor:pointer}.err{background:#FDECEC;color:#A61B1B;padding:8px 12px;border-radius:8px;margin:10px 0}.okmsg{background:#E6F4EA;color:#0B5D2A;padding:8px 12px;border-radius:8px;margin:10px 0}.key{font-family:ui-monospace,Menlo,monospace;font-size:18px;letter-spacing:1px;background:var(--bg);padding:10px;border-radius:8px;text-align:center;word-break:break-all}.steps{padding-left:20px;color:var(--muted);font-size:14px}
 .head{margin:24px 0 4px}h1{margin:0;font-size:26px;color:var(--blue)}h2{margin:0 0 10px;font-size:17px}
 .ranges{display:flex;gap:6px;flex-wrap:wrap}.ranges button{font:inherit;border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:999px;cursor:pointer}.ranges button.on{background:var(--blue);color:#fff;border-color:var(--blue)}
 .lede{color:var(--muted);margin:4px 0 20px}.lede b{color:var(--ink)}
@@ -198,7 +345,7 @@ function chart(daily,since,days){var box=document.getElementById('chart');box.re
  box.append(svg,tip);}
 var days=30;
 function load(){document.getElementById('lede').textContent='載入中…';
- fetch('/api/stats?days='+days,{credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(d){
+ fetch('/api/stats?days='+days,{credentials:'same-origin'}).then(function(r){if(r.status===401){location.href='/login';throw new Error('請重新登入');}if(!r.ok)throw new Error(r.status);return r.json();}).then(function(d){
   document.getElementById('who').textContent='登入：'+d.user;
   var t=d.daily.filter(function(x){return x.day===d.today;})[0]||{visitors:0,views:0};
   var V=d.daily.reduce(function(s,x){return s+x.visitors;},0),P=d.daily.reduce(function(s,x){return s+x.views;},0),L=d.leadsDaily.reduce(function(s,x){return s+x.leads;},0);
