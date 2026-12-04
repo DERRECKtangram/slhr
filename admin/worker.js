@@ -6,7 +6,7 @@
 const HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
+  'Referrer-Policy': 'same-origin',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'Cache-Control': 'no-store',
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -89,8 +89,10 @@ function page(title, inner, status = 200) {
   return respond(`<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${esc(title)}｜上力國際後台</title><link rel="stylesheet" href="/app.css"></head><body><header class="top"><div class="wrap"><strong>上力國際</strong> 網站瀏覽後台</div></header><main class="wrap"><div class="auth">${inner}</div></main></body></html>`, 'text/html; charset=utf-8', status);
 }
 function sameOrigin(request) {
+  const sfs = request.headers.get('Sec-Fetch-Site');
+  if (sfs) return sfs === 'same-origin';
   const o = request.headers.get('Origin');
-  return o && o === new URL(request.url).origin;
+  return !!o && o === new URL(request.url).origin;
 }
 
 function loginPage(msg = '', status = 200) {
@@ -114,6 +116,35 @@ async function handleLogin(request, env) {
   const h = await pbkdf2(password, u ? u.pw_salt : '00'.repeat(16));
   if (!u || !eqStr(h, u.pw_hash)) { await recordFail(env, keys); return loginPage('密碼不正確。', 401); }
   return redirect('/', { 'Set-Cookie': await newSession(env, u.email) });
+}
+
+function pwPage(msg = '', ok = false, status = 200) {
+  return page('修改密碼', `<h1>修改密碼</h1>${msg ? `<div class="${ok ? 'okmsg' : 'err'}">${esc(msg)}</div>` : ''}
+<form method="post" action="/password">
+<input type="text" name="u" value="admin" autocomplete="username" hidden>
+<label for="p0">目前密碼</label><input id="p0" name="p0" type="password" autocomplete="current-password" required>
+<label for="p1">新密碼（至少 8 個字）</label><input id="p1" name="p1" type="password" autocomplete="new-password" minlength="8" required>
+<label for="p2">再輸入一次新密碼</label><input id="p2" name="p2" type="password" autocomplete="new-password" minlength="8" required>
+<button type="submit">儲存新密碼</button></form><p class="steps"><a href="/">← 回到後台</a></p>`, status);
+}
+async function handlePassword(request, env, email) {
+  if (request.method !== 'POST') return pwPage();
+  if (!sameOrigin(request)) return pwPage('請重新整理頁面後再試一次。', false, 400);
+  const f = await request.formData();
+  const p0 = String(f.get('p0') || '').slice(0, 200), p1 = String(f.get('p1') || ''), p2 = String(f.get('p2') || '');
+  const keys = ['ip:' + await sha256(clientKey(request))];
+  if (await tooMany(env, keys)) return pwPage('錯誤次數太多，請 15 分鐘後再試。', false, 429);
+  const u = await env.DB.prepare('SELECT * FROM admin_users WHERE email = ?').bind(email).first();
+  if (!u || !eqStr(await pbkdf2(p0, u.pw_salt), u.pw_hash)) { await recordFail(env, keys); return pwPage('目前密碼不正確。', false, 401); }
+  if (p1.length < 8 || p1.length > 200) return pwPage('新密碼至少要 8 個字。', false, 400);
+  if (p1 !== p2) return pwPage('兩次輸入的新密碼不一樣。', false, 400);
+  const salt = hex(rand(16));
+  const tok = getCookie(request, COOKIE);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE admin_users SET pw_salt = ?, pw_hash = ? WHERE email = ?').bind(salt, await pbkdf2(p1, salt), email),
+    env.DB.prepare('DELETE FROM admin_sessions WHERE email = ? AND id_hash <> ?').bind(email, await sha256(tok)),
+  ]);
+  return pwPage('密碼已更新，下次登入請用新密碼。', true);
 }
 
 async function setupRow(env, t) {
@@ -200,6 +231,7 @@ export default {
       if (url.pathname.startsWith('/api/')) return respond('{"error":"login"}', 'application/json', 401);
       return redirect('/login');
     }
+    if (url.pathname === '/password') return handlePassword(request, env, user);
     if (url.pathname === '/api/stats') {
       const d = parseInt(url.searchParams.get('days') || '30', 10);
       const days = [1, 7, 30, 90].includes(d) ? d : 30;
@@ -224,7 +256,7 @@ const INDEX_HTML = `<!doctype html>
 <header class="top">
   <div class="wrap row">
     <div><strong>上力國際</strong> 網站瀏覽後台</div>
-    <div class="who"><span id="who"></span>　<a href="/logout">登出</a></div>
+    <div class="who"><span id="who"></span>　<a href="/password">修改密碼</a>　<a href="/logout">登出</a></div>
   </div>
 </header>
 <main class="wrap">
