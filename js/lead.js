@@ -59,7 +59,19 @@
     result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
 
+
+  function report(m) {
+    try {
+      var d = JSON.stringify({ m: m, i: val('f-industry') });
+      if (navigator.sendBeacon) navigator.sendBeacon('/api/lead-event', new Blob([d], { type: 'application/json' }));
+    } catch (e) {}
+  }
+  mail.addEventListener('click', function () { report('mail'); });
+  var telLink = result.querySelector('a[href^="tel:"]');
+  if (telLink) telLink.addEventListener('click', function () { report('tel'); });
+
   lineBtn.addEventListener('click', function () {
+    report('line');
     function open() { window.open(LINE_URL, '_blank', 'noopener'); }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(message).then(function () {

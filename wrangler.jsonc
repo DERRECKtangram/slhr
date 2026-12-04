@@ -1,11 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "slhr",
+  "main": "src/worker.js",
   "compatibility_date": "2026-11-19",
   "observability": { "enabled": true },
   "assets": {
     "directory": ".",
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "none"
-  }
+    "not_found_handling": "none",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "slhr-analytics", "database_id": "a053007b-cb5a-4db6-a38f-5643275790c0" }
+  ]
 }
