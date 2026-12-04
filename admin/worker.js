@@ -1,5 +1,5 @@
 // admin.slhrtw.com：上力國際瀏覽紀錄後台（自建登入，不依賴 Zero Trust）
-// 登入 = Email + 密碼（PBKDF2）+ 驗證器 App 6 位數動態碼（TOTP）
+// 登入 = 單一密碼（PBKDF2 雜湊保存，錯 5 次鎖 15 分鐘）
 // 首次設定 / 重設：用一次性設定連結 /setup?t=...（存於 admin_setup，雜湊、限時、用過即失效）
 // D1 綁定：DB（slhr-analytics）
 
@@ -43,27 +43,9 @@ async function pbkdf2(password, saltHex) {
   return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, key, 256));
 }
 
-const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-function b32encode(bytes) { let bits = 0, val = 0, out = ''; for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; }
-function b32decode(s) { s = s.replace(/[^A-Z2-7]/gi, '').toUpperCase(); let bits = 0, val = 0; const out = []; for (const c of s) { val = (val << 5) | B32.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return new Uint8Array(out); }
-async function totpAt(secret, step) {
-  const key = await crypto.subtle.importKey('raw', b32decode(secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
-  const msg = new Uint8Array(8); let x = step; for (let i = 7; i >= 0; i--) { msg[i] = x & 255; x = Math.floor(x / 256); }
-  const h = new Uint8Array(await crypto.subtle.sign('HMAC', key, msg));
-  const o = h[19] & 15;
-  const n = ((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
-  return String(n % 1e6).padStart(6, '0');
-}
-// 回傳符合的時間步（允許前後 30 秒誤差），不符合回傳 0
-async function checkTotp(secret, code, lastStep = 0) {
-  if (!/^\d{6}$/.test(code)) return 0;
-  const now = Math.floor(Date.now() / 30000);
-  for (const s of [now, now - 1, now + 1]) if (s > lastStep && eqStr(await totpAt(secret, s), code)) return s;
-  return 0;
-}
-
 function clientKey(request) { return request.headers.get('CF-Connecting-IP') || 'unknown'; }
-async function tooMany(env, keys) {
+async function tooMany(env, keys) { // 設定頁用
+
   const since = Date.now() - FAIL_WINDOW;
   for (const k of keys) {
     const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM admin_fail WHERE k = ? AND ts > ?').bind(k, since).first();
@@ -114,28 +96,24 @@ function sameOrigin(request) {
 function loginPage(msg = '', status = 200) {
   return page('登入', `<h1>登入後台</h1>${msg ? `<div class="err">${esc(msg)}</div>` : ''}
 <form method="post" action="/login" autocomplete="on">
-<label for="e">Email</label><input id="e" name="email" type="email" autocomplete="username" required>
-<label for="p">密碼</label><input id="p" name="password" type="password" autocomplete="current-password" required>
-<label for="c">驗證器 App 上的 6 位數字</label><input id="c" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+<input type="text" name="u" value="admin" autocomplete="username" hidden>
+<label for="p">密碼</label><input id="p" name="password" type="password" autocomplete="current-password" autofocus required>
 <button type="submit">登入</button></form>`, status);
 }
 
 async function handleLogin(request, env) {
   if (!sameOrigin(request)) return loginPage('請重新整理頁面後再試一次。', 400);
   const f = await request.formData();
-  const email = String(f.get('email') || '').trim().toLowerCase().slice(0, 200);
   const password = String(f.get('password') || '').slice(0, 200);
-  const code = String(f.get('code') || '').replace(/\s/g, '');
-  const keys = ['ip:' + await sha256(clientKey(request)), 'em:' + email];
-  if (await tooMany(env, keys)) return loginPage('錯誤次數太多，請 15 分鐘後再試。', 429);
-  const u = await env.DB.prepare('SELECT * FROM admin_users WHERE email = ?').bind(email).first();
-  const fakeSalt = '00'.repeat(16);
-  const h = await pbkdf2(password, u ? u.pw_salt : fakeSalt);
-  const pwOk = !!u && eqStr(h, u.pw_hash);
-  const step = pwOk ? await checkTotp(u.totp_secret, code, u.last_step) : 0;
-  if (!pwOk || !step) { await recordFail(env, keys); return loginPage('Email、密碼或驗證碼不正確。', 401); }
-  await env.DB.prepare('UPDATE admin_users SET last_step = ? WHERE email = ?').bind(step, email).run();
-  return redirect('/', { 'Set-Cookie': await newSession(env, email) });
+  const keys = ['ip:' + await sha256(clientKey(request)), 'all'];
+  const since = Date.now() - FAIL_WINDOW;
+  const ipFails = await env.DB.prepare('SELECT COUNT(*) AS n FROM admin_fail WHERE k = ? AND ts > ?').bind(keys[0], since).first();
+  const allFails = await env.DB.prepare('SELECT COUNT(*) AS n FROM admin_fail WHERE k = ? AND ts > ?').bind('all', since).first();
+  if ((ipFails && ipFails.n >= MAX_FAIL) || (allFails && allFails.n >= 50)) return loginPage('錯誤次數太多，請 15 分鐘後再試。', 429);
+  const u = await env.DB.prepare('SELECT * FROM admin_users ORDER BY created_ts LIMIT 1').first();
+  const h = await pbkdf2(password, u ? u.pw_salt : '00'.repeat(16));
+  if (!u || !eqStr(h, u.pw_hash)) { await recordFail(env, keys); return loginPage('密碼不正確。', 401); }
+  return redirect('/', { 'Set-Cookie': await newSession(env, u.email) });
 }
 
 async function setupRow(env, t) {
@@ -144,16 +122,13 @@ async function setupRow(env, t) {
   return row && row.exp > Date.now() ? row : null;
 }
 function setupPage(t, row, msg = '', status = 200) {
-  const key = row.totp_secret.replace(/(.{4})/g, '$1 ').trim();
-  const uri = `otpauth://totp/${encodeURIComponent('上力後台:' + row.email)}?secret=${row.totp_secret}&issuer=${encodeURIComponent('上力後台')}&digits=6&period=30`;
-  return page('設定登入', `<h1>設定後台登入</h1><p>帳號：<b>${esc(row.email)}</b></p>${msg ? `<div class="err">${esc(msg)}</div>` : ''}
-<ol class="steps"><li>手機安裝 <b>Google Authenticator</b>（或 Microsoft Authenticator）。</li><li>在 App 點「＋」→「輸入設定金鑰」，名稱填「上力後台」，金鑰填下面這串（空格可不打），類型選「時間型」。用手機開這頁也可以直接點<a href="${esc(uri)}">加入驗證器</a>。</li><li>設定密碼，並輸入 App 上目前顯示的 6 位數字。</li></ol>
-<div class="key">${esc(key)}</div>
+  return page('設定密碼', `<h1>設定後台密碼</h1>${msg ? `<div class="err">${esc(msg)}</div>` : ''}
+<p class="steps">設定完成後，之後打開 admin.slhrtw.com 輸入這個密碼就能進入。</p>
 <form method="post" action="/setup">
 <input type="hidden" name="t" value="${esc(t)}">
-<label for="p1">設定密碼（至少 10 個字）</label><input id="p1" name="p1" type="password" autocomplete="new-password" minlength="10" required>
-<label for="p2">再輸入一次密碼</label><input id="p2" name="p2" type="password" autocomplete="new-password" minlength="10" required>
-<label for="c">驗證器 App 上的 6 位數字</label><input id="c" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+<input type="text" name="u" value="admin" autocomplete="username" hidden>
+<label for="p1">設定密碼（至少 8 個字）</label><input id="p1" name="p1" type="password" autocomplete="new-password" minlength="8" required>
+<label for="p2">再輸入一次</label><input id="p2" name="p2" type="password" autocomplete="new-password" minlength="8" required>
 <button type="submit">完成設定</button></form>`, status);
 }
 async function handleSetup(request, env, url) {
@@ -162,10 +137,6 @@ async function handleSetup(request, env, url) {
     const t = url.searchParams.get('t') || '';
     const row = await setupRow(env, t);
     if (!row) return invalid();
-    if (!row.totp_secret) {
-      row.totp_secret = b32encode(rand(20));
-      await env.DB.prepare('UPDATE admin_setup SET totp_secret = ? WHERE token_hash = ?').bind(row.totp_secret, row.token_hash).run();
-    }
     return setupPage(t, row);
   }
   if (!sameOrigin(request)) return invalid();
@@ -174,16 +145,14 @@ async function handleSetup(request, env, url) {
   const keys = ['ip:' + await sha256(clientKey(request))];
   if (await tooMany(env, keys)) return page('請稍候', '<h1>錯誤次數太多</h1><p>請 15 分鐘後再試。</p>', 429);
   const row = await setupRow(env, t);
-  if (!row || !row.totp_secret) return invalid();
+  if (!row) return invalid();
   const p1 = String(f.get('p1') || ''), p2 = String(f.get('p2') || '');
-  if (p1.length < 10 || p1.length > 200) return setupPage(t, row, '密碼至少要 10 個字。', 400);
+  if (p1.length < 8 || p1.length > 200) return setupPage(t, row, '密碼至少要 8 個字。', 400);
   if (p1 !== p2) return setupPage(t, row, '兩次輸入的密碼不一樣。', 400);
-  const step = await checkTotp(row.totp_secret, String(f.get('code') || '').replace(/\s/g, ''));
-  if (!step) { await recordFail(env, keys); return setupPage(t, row, '驗證碼不正確，請確認手機時間正確，並輸入 App 上「目前」的數字。', 400); }
   const salt = hex(rand(16));
   const hash = await pbkdf2(p1, salt);
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO admin_users (email, pw_salt, pw_hash, totp_secret, last_step, created_ts) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET pw_salt = excluded.pw_salt, pw_hash = excluded.pw_hash, totp_secret = excluded.totp_secret, last_step = excluded.last_step').bind(row.email, salt, hash, row.totp_secret, step, Date.now()),
+    env.DB.prepare('INSERT INTO admin_users (email, pw_salt, pw_hash, totp_secret, last_step, created_ts) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET pw_salt = excluded.pw_salt, pw_hash = excluded.pw_hash, totp_secret = excluded.totp_secret, last_step = excluded.last_step').bind(row.email, salt, hash, '', 0, Date.now()),
     env.DB.prepare('DELETE FROM admin_setup WHERE token_hash = ?').bind(row.token_hash),
     env.DB.prepare('DELETE FROM admin_sessions WHERE email = ?').bind(row.email),
   ]);
