@@ -368,3 +368,4 @@ details:not(.mnav)>:last-child{padding-bottom:20px}
   thead th{white-space:normal}
 }
 .article h3{font-size:20px;margin-top:1.6em;color:var(--navy,#0A2342)}.article details{margin:10px 0}
+.article-cover{margin:0 0 28px}.article-cover img{width:100%;height:auto;border-radius:12px;display:block}

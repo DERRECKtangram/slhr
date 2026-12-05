@@ -9,3 +9,4 @@ docs/.gitkeep
 *.md
 src
 admin
+_gen
