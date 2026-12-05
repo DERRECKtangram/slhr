@@ -9,3 +9,5 @@
   Cross-Origin-Opener-Policy: same-origin
 /img/*
   Cache-Control: public, max-age=31536000, immutable
+/img/fb-avatar.png
+  Access-Control-Allow-Origin: *
