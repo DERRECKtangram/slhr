@@ -205,10 +205,15 @@ async function stats(env, days) {
     q("SELECT CASE WHEN utm_source <> '' THEN utm_source || '（廣告標記）' ELSE ref_host END AS source, COUNT(*) AS views FROM pageviews WHERE day >= ? AND ref_host <> '(站內)' GROUP BY source ORDER BY views DESC LIMIT 12", since),
     q('SELECT device, COUNT(*) AS views FROM pageviews WHERE day >= ? GROUP BY device ORDER BY views DESC', since),
     q('SELECT country, COUNT(*) AS views FROM pageviews WHERE day >= ? GROUP BY country ORDER BY views DESC LIMIT 10', since),
-    q("SELECT visitor, MIN(ts) AS first_ts, MAX(ts) AS last_ts, COUNT(*) AS views, MAX(device) AS device, MAX(country) AS country, GROUP_CONCAT(path, ' → ') AS paths, MAX(CASE WHEN ref_host NOT IN ('(站內)') THEN ref_host END) AS source FROM (SELECT * FROM pageviews WHERE day >= ? ORDER BY ts) GROUP BY day, visitor ORDER BY last_ts DESC LIMIT 40", taipeiDay(now - 6 * 864e5)),
+    q("SELECT day, visitor, (SELECT num FROM visitors v WHERE v.vid = t.visitor) AS num, (SELECT first_ts FROM visitors v WHERE v.vid = t.visitor) AS first_ts, MAX(ts) AS last_ts, COUNT(*) AS views, MAX(device) AS device, MAX(country) AS country, MAX(ip) AS ip, GROUP_CONCAT(path, ' → ') AS paths, MAX(CASE WHEN ref_host NOT IN ('(站內)') THEN ref_host END) AS source FROM (SELECT * FROM pageviews WHERE day >= ? ORDER BY ts) t GROUP BY day, visitor ORDER BY last_ts DESC LIMIT 80", taipeiDay(now - 6 * 864e5)),
     q('SELECT day, COUNT(*) AS leads FROM leads WHERE day >= ? GROUP BY day ORDER BY day', since),
     q('SELECT method, COUNT(*) AS leads FROM leads WHERE day >= ? GROUP BY method ORDER BY leads DESC', since),
   ]);
+  for (const j of journeys) {
+    const dayStart = Date.parse(j.day + 'T00:00:00+08:00');
+    j.vlabel = j.num ? '#' + String(j.num).padStart(4, '0') + (j.first_ts && j.first_ts < dayStart ? '（回訪）' : '') : '—';
+    j.ip = j.ip || '—';
+  }
   return { today, since, days, daily, pages, refs, devices, countries, journeys, leadsDaily, leadsMethod };
 }
 
@@ -289,10 +294,10 @@ const INDEX_HTML = `<!doctype html>
   </section>
   <section class="panel">
     <h2>最近的訪客（近 7 天）</h2>
-    <p class="sub">每一列是一位訪客當天看過的頁面，依時間先後排列。訪客編號每天更換，無法辨識是誰。</p>
-    <div class="scroll"><table><thead><tr><th>最後瀏覽</th><th>來源</th><th>裝置</th><th class="n">頁數</th><th>看過的頁面</th></tr></thead><tbody id="t-journeys"></tbody></table></div>
+    <p class="sub">每一列是一位訪客當天看過的頁面，依時間先後排列。同一個瀏覽器固定使用同一個訪客編號，標示「回訪」代表之前來過。</p>
+    <div class="scroll"><table><thead><tr><th>最後瀏覽</th><th>訪客編號</th><th>IP 位址</th><th>來源</th><th>裝置</th><th class="n">頁數</th><th>看過的頁面</th></tr></thead><tbody id="t-journeys"></tbody></table></div>
   </section>
-  <p class="foot">只記錄網頁路徑、來源網站、裝置與國家，不存 IP 或任何個人資料；已排除常見搜尋引擎爬蟲。時間為台灣時間。</p>
+  <p class="foot">記錄網頁路徑、來源網站、裝置、國家與 IP 位址（IP 保存 180 天）；已排除常見搜尋引擎爬蟲。時間為台灣時間。</p>
 </main>
 <script src="/app.js"></script>
 </body>
@@ -363,7 +368,7 @@ function load(){document.getElementById('lede').textContent='載入中…';
   rows('t-refs',d.refs,[{k:'source',bar:true},{k:'views',n:1,f:fmt}]);
   rows('t-dev',d.devices,[{k:'device',f:function(v){return DEV[v]||v;},bar:true},{k:'views',n:1,f:fmt}]);
   rows('t-ctry',d.countries,[{k:'country',f:function(v){return v||'未知';},bar:true},{k:'views',n:1,f:fmt}]);
-  rows('t-journeys',d.journeys,[{k:'last_ts',f:function(v){return new Date(v).toLocaleString('zh-TW',Object.assign({month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'},tz));}},{k:'source',f:function(v){return v||'(站內)';}},{k:'device',f:function(v){return DEV[v]||v;}},{k:'views',n:1,f:fmt},{k:'paths',cls:'path',f:function(v){return String(v||'').split(' → ').map(pname).join(' → ');}}],'近 7 天還沒有訪客紀錄');
+  rows('t-journeys',d.journeys,[{k:'last_ts',f:function(v){return new Date(v).toLocaleString('zh-TW',Object.assign({month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'},tz));}},{k:'vlabel'},{k:'ip'},{k:'source',f:function(v){return v||'(站內)';}},{k:'device',f:function(v){return DEV[v]||v;}},{k:'views',n:1,f:fmt},{k:'paths',cls:'path',f:function(v){return String(v||'').split(' → ').map(pname).join(' → ');}}],'近 7 天還沒有訪客紀錄');
  }).catch(function(e){document.getElementById('lede').textContent='資料載入失敗（'+e.message+'），請重新整理。';});}
 document.querySelectorAll('.ranges button').forEach(function(b){b.addEventListener('click',function(){document.querySelectorAll('.ranges button').forEach(function(x){x.classList.toggle('on',x===b);});days=parseInt(b.getAttribute('data-days'),10);load();});});
 window.addEventListener('resize',function(){clearTimeout(window.__rt);window.__rt=setTimeout(load,400);});

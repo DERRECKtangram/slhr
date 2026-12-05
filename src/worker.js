@@ -1,4 +1,4 @@
-// slhrtw.com：靜態網站 + 匿名瀏覽紀錄
+// slhrtw.com：靜態網站 + 瀏覽紀錄（含 IP，保存 180 天；訪客編號固定）
 // /api/t           記錄一次頁面瀏覽（由 /js/t.js 送出）
 // /api/lead-event  記錄試算表單送出方式（只存方式與行業別，不存任何個資）
 // 其餘請求交給靜態檔案。
@@ -14,26 +14,17 @@ function taipeiDay(ts) {
   return new Date(ts + 8 * 3600e3).toISOString().slice(0, 10);
 }
 
-async function dailySalt(env, day) {
-  const row = await env.DB.prepare('SELECT salt FROM salts WHERE day = ?').bind(day).first();
-  if (row) return row.salt;
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const salt = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
-  await env.DB.prepare('INSERT OR IGNORE INTO salts (day, salt) VALUES (?, ?)').bind(day, salt).run();
-  const again = await env.DB.prepare('SELECT salt FROM salts WHERE day = ?').bind(day).first();
-  // 舊的 salt 只留 2 天，之後無法反推任何人
-  await env.DB.prepare("DELETE FROM salts WHERE day < date(?, '-2 day')").bind(day).run();
-  return again.salt;
-}
-
-async function visitorId(env, day, request) {
+// 同一個瀏覽器固定用同一組訪客編號（由 /js/t.js 存在瀏覽器）；
+// 瀏覽器不允許儲存時，改用 IP + 瀏覽器資訊的雜湊。
+async function visitorId(body, request) {
+  if (typeof body.v === 'string' && /^[0-9a-f]{16}$/.test(body.v)) return body.v;
   const ip = request.headers.get('CF-Connecting-IP') || '';
   const ua = request.headers.get('User-Agent') || '';
-  const salt = await dailySalt(env, day);
-  const data = new TextEncoder().encode(salt + '|' + ip + '|' + ua);
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip + '|' + ua)));
   return [...hash.slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
+
+const IP_KEEP_MS = 180 * 864e5; // IP 保存 180 天
 
 function device(ua) {
   if (/iPad|Tablet/i.test(ua)) return 'tablet';
@@ -79,11 +70,17 @@ async function track(request, env) {
 
   const ts = Date.now();
   const day = taipeiDay(ts);
-  const vid = await visitorId(env, day, request);
+  const vid = await visitorId(body, request);
+  const ip = clip(request.headers.get('CF-Connecting-IP') || '', 45);
   const country = clip((request.cf && request.cf.country) || '', 4);
-  await env.DB.prepare(
-    'INSERT INTO pageviews (ts, day, path, ref_host, utm_source, device, country, visitor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(ts, day, path, ref, utm, device(ua), country, vid).run();
+  const ops = [
+    env.DB.prepare('INSERT INTO visitors (vid, first_ts, last_ts) VALUES (?, ?, ?) ON CONFLICT(vid) DO UPDATE SET last_ts = excluded.last_ts').bind(vid, ts, ts),
+    env.DB.prepare(
+      'INSERT INTO pageviews (ts, day, path, ref_host, utm_source, device, country, visitor, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(ts, day, path, ref, utm, device(ua), country, vid, ip),
+  ];
+  if (Math.random() < 0.02) ops.push(env.DB.prepare('UPDATE pageviews SET ip = NULL WHERE ip IS NOT NULL AND ts < ?').bind(ts - IP_KEEP_MS));
+  await env.DB.batch(ops);
   return new Response(null, { status: 204, headers: SEC_HEADERS });
 }
 
