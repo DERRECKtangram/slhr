@@ -367,3 +367,4 @@ details:not(.mnav)>:last-child{padding-bottom:20px}
   .mobile-bar .m-calc{background:var(--amber);color:#fff}.mobile-bar .m-calc .icon{color:#fff}
   thead th{white-space:normal}
 }
+.article h3{font-size:20px;margin-top:1.6em;color:var(--navy,#0A2342)}.article details{margin:10px 0}
