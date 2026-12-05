@@ -30,6 +30,7 @@ strong{color:var(--ink)}
 .btn-blue{background:var(--blue);color:#fff}.btn-blue:hover{background:var(--blue-d);color:#fff}
 .btn-navy{background:var(--navy);color:#fff}.btn-navy:hover{background:var(--navy-2);color:#fff}
 .btn-line{background:var(--line-g);color:#fff}.btn-line:hover{background:var(--line-gd);color:#fff}
+.btn-fb{background:#1877F2;color:#fff}.btn-fb:hover{background:#0F5FD0;color:#fff}.btn-fb .icon{fill:currentColor;stroke:none}
 .btn-ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.7)}.btn-ghost:hover{background:#fff;color:var(--navy)}
 .btn-outline{background:#fff;color:var(--blue);border-color:var(--sky-2)}.btn-outline:hover{border-color:var(--blue);color:var(--blue)}
 .btn-sm{padding:10px 18px;font-size:15px}
