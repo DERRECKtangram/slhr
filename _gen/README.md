@@ -27,7 +27,7 @@ python3 _gen/pages2.py
 | date | 發布日期 `YYYY-MM-DD`（台灣時間） |
 | title | `<title>`，主關鍵字放最前面，結尾 `｜上力國際`，約 30～45 字 |
 | h1 | 文章主標題，含主關鍵字 |
-| description | 120～160 字，含主關鍵字與「台中外勞仲介上力國際」 |
+| description | 120～160 字，含主關鍵字與「台中外籍移工仲介上力國際」 |
 | og_title / og_description | 社群分享用，較短 |
 | crumb | 麵包屑短名 |
 | card_tag / card_color | 列表卡片標籤文字（2～3 字）與顏色 `blue` / `green` / `amber` |
@@ -40,7 +40,7 @@ python3 _gen/pages2.py
 
 - 第一段固定：`<div class="callout"><strong>重點整理：</strong>…</div>`
 - 段落用 `<h2>`，必要時 `<h3>`、`<ul>`、`<ol>`、`<div class="table-wrap"><table>…</table></div>`
-- 用「外勞」說法（雇主實際搜尋的詞），「移工」當輔助詞。
+- 一律用「外籍移工」，不用「外勞」（Derreck 2026-12-07 指示，全站含標題與描述都已改）。國籍寫法如「越南外籍移工」；上下文清楚時可簡稱「移工」。
 - 內文連到 2～3 個站內相關頁（`/cost`、`/process`、`/countries`、`/care`、`/news/...`）。
 - 結尾依序：`<p class="meta">資料來源：…法規細節以勞動部最新公告為準。</p>`、CTA 區塊、延伸閱讀：
 
@@ -89,6 +89,6 @@ python3 _gen/pages2.py
 ## FB 貼文（粉專：上力國際人力資源｜台中外勞仲介）
 
 - 粉專網址：https://www.facebook.com/profile.php?id=61596877546088
-- 貼文格式：第一行吸睛問句 → 空行 → 3～5 行重點（每行開頭用 ✅ 或 📌）→ 空行 → 「完整說明👉」+ 文章網址 → 空行 → 「台中在地 10 年以上｜專人窗口找得到人」「📞 0975-813-085（賴姮宇）」「LINE：https://line.me/ti/p/4NoEgf4THl」→ 3～5 個 hashtag（#台中外勞仲介 #外勞仲介 #移工 …）。
+- 貼文格式：第一行吸睛問句 → 空行 → 3～5 行重點（每行開頭用 ✅ 或 📌）→ 空行 → 「完整說明👉」+ 文章網址 → 空行 → 「台中在地 10 年以上｜專人窗口找得到人」「📞 0975-813-085（賴姮宇）」「LINE：https://line.me/ti/p/4NoEgf4THl」→ 3～5 個 hashtag（#台中外籍移工仲介 #外籍移工 #移工 …）。
 - 圖片：該篇封面圖 `https://slhrtw.com/img/news/<slug>.png`（已開放跨站讀取）。
 - 上傳方式（內建瀏覽器）：在粉專以粉專身分開啟「建立貼文」→ 點「相片/影片」→ 在頁面用 JS 以 `crossOrigin='anonymous'` 載入封面圖 → canvas → `File` → `DataTransfer` 指定給對話框內的 `input[type=file]` 並觸發 `change` → 換行用 `shift+Return` → 點「發佈」→ 回粉專確認只出現一篇。

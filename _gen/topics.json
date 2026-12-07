@@ -1,8 +1,8 @@
 [
  {
   "slug": "vietnam-vs-indonesia-workers",
-  "title": "越南外勞 vs 印尼外勞怎麼選？工廠實務比較",
-  "keywords": "越南外勞、印尼外勞",
+  "title": "越南外籍移工 vs 印尼外籍移工怎麼選？工廠實務比較",
+  "keywords": "越南外籍移工、印尼外籍移工",
   "notes": "比較語言溝通、宗教飲食、產線適性、來源國現況；連 /countries",
   "status": "done",
   "published": "2026-12-07"
@@ -16,71 +16,71 @@
  },
  {
   "slug": "foreign-worker-salary-2027",
-  "title": "2027 外勞薪水怎麼算？基本工資、加班費與可扣項目",
-  "keywords": "外勞薪水",
+  "title": "2027 外籍移工薪水怎麼算？基本工資、加班費與可扣項目",
+  "keywords": "外籍移工薪水",
   "notes": "查 2027 年基本工資公告；加班費計算、膳宿費可扣上限要查證；年底前上線",
   "status": "todo"
  },
  {
   "slug": "foreign-worker-cost",
-  "title": "聘請外勞要多少錢？每月成本與一次性費用試算",
-  "keywords": "外勞費用、外勞仲介費、聘請外勞費用",
+  "title": "聘請外籍移工要多少錢？每月成本與一次性費用試算",
+  "keywords": "外籍移工費用、外籍移工仲介費、聘請外籍移工費用",
   "notes": "以 10 人工廠完整試算薪資、就安費、勞健保、仲介費上限；連 /cost、就安費文章",
   "status": "todo"
  },
  {
   "slug": "foreign-worker-eligibility",
-  "title": "外勞申請資格：哪些工廠可以申請外勞？",
-  "keywords": "外勞申請資格、申請外勞",
+  "title": "外籍移工申請資格：哪些工廠可以申請外籍移工？",
+  "keywords": "外籍移工申請資格、申請外籍移工",
   "notes": "工廠登記、行業別、3K5、國內求才、不予許可情形；連 /process",
   "status": "todo"
  },
  {
   "slug": "3k5-quota",
-  "title": "3K5 是什麼？工廠外勞名額怎麼算",
-  "keywords": "外勞名額、3K5、工廠申請外勞",
+  "title": "3K5 是什麼？工廠外籍移工名額怎麼算",
+  "keywords": "外籍移工名額、3K5、工廠申請外籍移工",
   "notes": "級別比率、投保人數、EXTRA、加薪換名額；連加薪換名額文章與免費評估",
   "status": "todo"
  },
  {
   "slug": "domestic-transfer-workers",
-  "title": "國內承接外勞：比海外引進快？流程與注意事項",
-  "keywords": "承接外勞",
+  "title": "國內承接外籍移工：比海外引進快？流程與注意事項",
+  "keywords": "承接外籍移工",
   "notes": "承接流程、好處、增額 5% 機制、注意事項",
   "status": "todo"
  },
  {
   "slug": "changhua-foreign-worker-agency",
-  "title": "彰化外勞仲介：彰化工廠申請外勞重點",
-  "keywords": "彰化外勞仲介",
+  "title": "彰化外籍移工仲介：彰化工廠申請外籍移工重點",
+  "keywords": "彰化外籍移工仲介",
   "notes": "彰化產業特性（不可捏造數據，需查證）、大肚到彰化就近服務",
   "status": "todo"
  },
  {
   "slug": "direct-hiring-vs-agency",
   "title": "直接聘僱 vs 找仲介：工廠怎麼選？",
-  "keywords": "直接聘僱、直聘外勞",
+  "keywords": "直接聘僱、直聘外籍移工",
   "notes": "誠實比較直聘中心流程與仲介服務差異",
   "status": "todo"
  },
  {
   "slug": "dormitory-rules",
-  "title": "外勞宿舍規定：工廠要準備什麼？",
-  "keywords": "外勞宿舍規定",
+  "title": "外籍移工宿舍規定：工廠要準備什麼？",
+  "keywords": "外籍移工宿舍規定",
   "notes": "生活照顧服務計畫書、住宿空間規定，查最新法規；連 /care",
   "status": "todo"
  },
  {
   "slug": "nantou-miaoli-foreign-worker-agency",
-  "title": "南投、苗栗外勞仲介：中部工廠申請外勞重點",
-  "keywords": "南投外勞仲介、苗栗外勞仲介",
+  "title": "南投、苗栗外籍移工仲介：中部工廠申請外籍移工重點",
+  "keywords": "南投外籍移工仲介、苗栗外籍移工仲介",
   "notes": "區域頁，就近到廠服務",
   "status": "todo"
  },
  {
   "slug": "worker-transfer-employer",
-  "title": "外勞轉換雇主：工廠可以接手別家的外勞嗎？",
-  "keywords": "外勞轉換雇主",
+  "title": "外籍移工轉換雇主：工廠可以接手別家的外籍移工嗎？",
+  "keywords": "外籍移工轉換雇主",
   "notes": "轉換程序、雇主承接條件；連承接文章",
   "status": "todo"
  }

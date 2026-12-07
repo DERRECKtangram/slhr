@@ -39,7 +39,7 @@ li::before{{content:"✓";color:#E39A2D;font-weight:700;margin-right:10px}}
 <h1>{title}</h1>
 {points}
 </div>
-<div class="bar"><img src="data:image/png;base64,{logo}" alt=""><div class="t">台中在地外勞仲介・10 年以上<small>勞動部許可證號 3595｜專人窗口找得到人</small></div>
+<div class="bar"><img src="data:image/png;base64,{logo}" alt=""><div class="t">台中在地外籍移工仲介・10 年以上<small>勞動部許可證號 3595｜專人窗口找得到人</small></div>
 <div class="tel"><small>專人窗口 賴姮宇</small>0975-813-085</div></div>
 </body></html>'''
 
