@@ -5,6 +5,8 @@
 
 Reads _gen/articles/<slug>.json. Optional JSON field "cover": {"kicker": "...", "title": "...", "points": ["...", "..."]}
 (title may contain <br>). Without it, kicker = card_tag, title = h1, points = none.
+Optional "bg": path (relative to repo root) of a background photo, e.g. "_gen/bg/<drive-file-id>.jpg".
+Without it the default img/hero.webp is used. See _gen/README.md 「封面背景照片」.
 Output: img/news/<slug>.png
 """
 import sys, os, json, glob, base64, asyncio, html
@@ -18,7 +20,7 @@ BG = base64.b64encode(open(os.path.join(ROOT, 'img', 'hero.webp'), 'rb').read())
 TPL = '''<!doctype html><html><head><meta charset="utf-8"><style>
 *{{margin:0;box-sizing:border-box}}
 body{{width:1200px;height:630px;font-family:"Noto Sans CJK TC","Noto Sans TC",sans-serif;color:#fff;overflow:hidden;
- background:linear-gradient(100deg,rgba(10,35,66,.97) 0%,rgba(10,35,66,.93) 52%,rgba(10,35,66,.55) 100%),url(data:image/webp;base64,{bg}) center/cover}}
+ background:linear-gradient(100deg,rgba(10,35,66,.97) 0%,rgba(10,35,66,.93) 52%,rgba(10,35,66,.55) 100%),url(data:{bgmime};base64,{bg}) center/cover}}
 .wrap{{position:absolute;inset:0;padding:64px 72px 0;display:flex;flex-direction:column}}
 .kicker{{display:inline-flex;align-self:flex-start;align-items:center;gap:10px;background:#E39A2D;color:#0A2342;font-weight:700;
  font-size:26px;padding:8px 20px;border-radius:999px;letter-spacing:.04em}}
@@ -49,7 +51,13 @@ def page_for(a):
     fs = 64 if plain <= 22 else 56 if plain <= 30 else 50
     pts = c.get('points') or []
     points = ('<ul>' + ''.join(f'<li>{html.escape(p)}</li>' for p in pts[:4]) + '</ul>') if pts else ''
-    return TPL.format(bg=BG, logo=LOGO, kicker=html.escape(c.get('kicker') or a['card_tag']), title=title, fs=fs, points=points)
+    bg, bgmime = BG, 'image/webp'
+    if c.get('bg'):
+        path = os.path.join(ROOT, c['bg'])
+        ext = os.path.splitext(path)[1].lower().lstrip('.')
+        bgmime = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'}[ext]
+        bg = base64.b64encode(open(path, 'rb').read()).decode()
+    return TPL.format(bg=bg, bgmime=bgmime, logo=LOGO, kicker=html.escape(c.get('kicker') or a['card_tag']), title=title, fs=fs, points=points)
 
 
 async def render(slugs):

@@ -72,6 +72,20 @@ python3 _gen/pages2.py
 2. `python3 _gen/cover.py <slug>` 產生 `img/news/<slug>.png`，再執行 `python3 _gen/pages2.py`。
 3. 用 Read 打開圖檔確認文字沒有超出、沒有錯字。
 
+### 封面背景照片（Google Drive「上力人力」資料夾）
+
+封面背景改用使用者提供的照片，**盡量不要重複**：
+
+- 資料夾：https://drive.google.com/drive/folders/1V4F63zxFgTYOFhyNsCt5jOpAfa_75isU （folder id `1V4F63zxFgTYOFhyNsCt5jOpAfa_75isU`）
+- 用過的照片記在 `_gen/bg/used.json`：`[{"id": "<Drive 檔案 id>", "title": "<檔名>", "slug": "<文章 slug>", "date": "YYYY-MM-DD"}, ...]`
+
+每篇的做法：
+1. 用 Google Drive 工具 `search_files`（query：`parentId = '1V4F63zxFgTYOFhyNsCt5jOpAfa_75isU'`）列出資料夾內的圖片（mimeType 為 image/*；有子資料夾就用 `'<id>' in ancestors`）。
+2. 選一張 **id 不在 used.json** 的照片，優先挑和文章主題相關、畫面不要太亮太雜（左側會蓋深藍漸層與白字）的。全部都用過時，選 used.json 裡最久以前用的那張，並在回報中提醒補照片。資料夾是空的或讀不到時，不設 bg（用預設 hero 圖），並在回報中說明。
+3. 用 `download_file_content` 下載，把 base64 解碼存成暫存檔，再執行 `python3 _gen/bg/prep.py <暫存檔> <Drive 檔案 id>`（縮成長邊 1600px 的 JPG，存到 `_gen/bg/<id>.jpg`）。
+4. 在文章 JSON 的 `cover` 加 `"bg": "_gen/bg/<id>.jpg"`，再跑 `cover.py`，用 Read 看圖：人物或重點不要被白字蓋住、字要清楚。不合適就換一張。
+5. 在 `_gen/bg/used.json` 加一筆紀錄，和文章一起 commit。
+
 ## FB 貼文（粉專：上力國際人力資源｜台中外勞仲介）
 
 - 粉專網址：https://www.facebook.com/profile.php?id=61596877546088
