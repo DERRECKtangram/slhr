@@ -1,5 +1,7 @@
 # slhrtw.com 網站產生器與每週文章流程
 
+> 開始前也要讀根目錄的 `CLAUDE.md`（兩人分工與共用規範）和 `WORKLOG.md`（工作日誌），做完要在 WORKLOG.md 最上面記一筆。
+
 網站是靜態 HTML，由 `_gen/` 裡的 Python 產生，推上 GitHub `main` 後由 Cloudflare Workers Builds 自動部署（約 1～3 分鐘）。`_gen/` 不會被部署（列在 `.assetsignore`）。
 
 ## 重建全站
