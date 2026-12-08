@@ -23,6 +23,11 @@
 
 ## 紀錄
 
+### 2026-12-08｜Derreck
+- 做了什麼：後台 admin.slhrtw.com 右上角加「問題回報」連結（匯準客服工單系統，support.huz-tech.com），可描述問題、截圖標示後送出；後台 CSP 放行 support.huz-tech.com 與 cdn.jsdelivr.net，style-src 加 'unsafe-inline'（回報視窗需要）。只改 `admin/worker.js`，官網前台沒動。
+- 待確認：無
+- 交代：後台若有問題，按右上角「問題回報」就會送到 Derreck 的工單系統。
+
 ### 2026-12-07｜Derreck
 - 做了什麼：建立這份工作日誌與 `CLAUDE.md` 共用規範；賴姮宇的 GitHub 帳號為 ivy833，由 Derreck 在倉庫設定頁邀請加入。
 - 待確認：無
