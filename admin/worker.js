@@ -9,7 +9,8 @@ const HEADERS = {
   'Referrer-Policy': 'same-origin',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  // 問題回報（匯準客服）：允許 support.huz-tech.com 的按鈕程式與回報視窗、jsDelivr 的截圖程式；回報視窗用行內樣式
+  'Content-Security-Policy': "default-src 'none'; script-src 'self' https://support.huz-tech.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src https://support.huz-tech.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Robots-Tag': 'noindex, nofollow',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
@@ -261,7 +262,7 @@ const INDEX_HTML = `<!doctype html>
 <header class="top">
   <div class="wrap row">
     <div><strong>上力國際</strong> 網站瀏覽後台</div>
-    <div class="who"><span id="who"></span>　<a href="/password">修改密碼</a>　<a href="/logout">登出</a></div>
+    <div class="who"><span id="who"></span>　<a href="#" id="report">問題回報</a>　<a href="/password">修改密碼</a>　<a href="/logout">登出</a></div>
   </div>
 </header>
 <main class="wrap">
@@ -299,6 +300,7 @@ const INDEX_HTML = `<!doctype html>
   </section>
   <p class="foot">記錄網頁路徑、來源網站、裝置、國家與 IP 位址（IP 保存 180 天）；已排除常見搜尋引擎爬蟲。時間為台灣時間。</p>
 </main>
+<script src="https://support.huz-tech.com/widget.js" data-key="nkxqnjxe35d7" data-button="none" defer></script>
 <script src="/app.js"></script>
 </body>
 </html>`;
@@ -372,5 +374,6 @@ function load(){document.getElementById('lede').textContent='載入中…';
  }).catch(function(e){document.getElementById('lede').textContent='資料載入失敗（'+e.message+'），請重新整理。';});}
 document.querySelectorAll('.ranges button').forEach(function(b){b.addEventListener('click',function(){document.querySelectorAll('.ranges button').forEach(function(x){x.classList.toggle('on',x===b);});days=parseInt(b.getAttribute('data-days'),10);load();});});
 window.addEventListener('resize',function(){clearTimeout(window.__rt);window.__rt=setTimeout(load,400);});
+var rp=document.getElementById('report');if(rp)rp.addEventListener('click',function(e){e.preventDefault();if(window.HuzSupport)window.HuzSupport.open('網站瀏覽後台');else window.open('https://support.huz-tech.com/r/nkxqnjxe35d7','_blank','noopener');});
 load();
 })();`;
