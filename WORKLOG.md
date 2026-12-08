@@ -23,6 +23,11 @@
 
 ## 紀錄
 
+### 2026-12-08｜Derreck（Claude Code 雲端）
+- 做了什麼：合併 PR #1（後台問題回報），讓倉庫的 `admin/worker.js` 和線上 slhr-admin 一致；網站前台沒動。
+- 待確認：非 main 分支的 Cloudflare 預覽建置會失敗（`wrangler preview` 要求 `wrangler.jsonc` 加 `previews` 區塊），與內容無關，正式部署正常。
+- 交代：無
+
 ### 2026-12-08｜Derreck
 - 做了什麼：後台 admin.slhrtw.com 右上角加「問題回報」連結（匯準客服工單系統，support.huz-tech.com），可描述問題、截圖標示後送出；後台 CSP 放行 support.huz-tech.com 與 cdn.jsdelivr.net，style-src 加 'unsafe-inline'（回報視窗需要）。只改 `admin/worker.js`，官網前台沒動。
 - 待確認：無
