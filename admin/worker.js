@@ -87,7 +87,7 @@ function respond(body, type, status = 200, extra = {}) {
 const redirect = (to, extra = {}) => new Response(null, { status: 303, headers: { ...HEADERS, Location: to, ...extra } });
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function page(title, inner, status = 200) {
-  return respond(`<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${esc(title)}｜上力國際後台</title><link rel="stylesheet" href="/app.css"></head><body><header class="top"><div class="wrap"><strong>上力國際</strong> 網站瀏覽後台</div></header><main class="wrap"><div class="auth">${inner}</div></main></body></html>`, 'text/html; charset=utf-8', status);
+  return respond(`<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${esc(title)}｜上力國際後台</title><link rel="apple-touch-icon" href="https://slhrtw.com/img/admin-touch-icon.png"><meta name="apple-mobile-web-app-title" content="上力流量後台"><link rel="stylesheet" href="/app.css"></head><body><header class="top"><div class="wrap"><strong>上力國際</strong> 網站瀏覽後台</div></header><main class="wrap"><div class="auth">${inner}</div></main></body></html>`, 'text/html; charset=utf-8', status);
 }
 function sameOrigin(request) {
   const sfs = request.headers.get('Sec-Fetch-Site');
@@ -256,6 +256,7 @@ const INDEX_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>上力國際｜網站瀏覽後台</title>
+<link rel="apple-touch-icon" href="https://slhrtw.com/img/admin-touch-icon.png"><meta name="apple-mobile-web-app-title" content="上力流量後台">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>

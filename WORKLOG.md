@@ -23,6 +23,11 @@
 
 ## 紀錄
 
+### 2026-12-09｜Derreck（Claude Code 雲端）
+- 做了什麼：後台 admin.slhrtw.com 加手機主畫面圖示（`img/admin-touch-icon.png`，藍底長條圖＋「上力」），`admin/worker.js` 只在頁首加圖示連結；官網前台內容沒動。
+- 待確認：無
+- 交代：無
+
 ### 2026-12-08｜Derreck（Claude Code 雲端）
 - 做了什麼：合併 PR #1（後台問題回報），讓倉庫的 `admin/worker.js` 和線上 slhr-admin 一致；網站前台沒動。
 - 待確認：非 main 分支的 Cloudflare 預覽建置會失敗（`wrangler preview` 要求 `wrangler.jsonc` 加 `previews` 區塊），與內容無關，正式部署正常。
