@@ -24,6 +24,11 @@
 
 ## 紀錄
 
+### 2026-12-17｜Derreck（Claude Code 雲端）
+- 做了什麼：新增 `.github/workflows/claude.yml`（Claude GitHub Action）。客服小幫手工單按「交給 Claude」會在本倉庫開 Issue，Claude 修改後開 PR；網站內容沒動。
+- 待確認：倉庫要有 `CLAUDE_CODE_OAUTH_TOKEN` Actions secret 才會動作
+- 交代：無
+
 ### 2026-12-14｜Derreck 定期任務
 - 做了什麼：新增文章 https://slhrtw.com/news/mid-level-technical-workers （中階技術人力是什麼？2026 改名外國技術人力，資格與薪資門檻），封面 https://slhrtw.com/img/news/mid-level-technical-workers.png ；就業安定費文章的延伸閱讀加上新文章連結。Drive「上力人力」資料夾仍讀不到照片，封面用預設背景。
 - 待確認：轉任「滿 6 年」的連續／累計細節與中途出國規定，文中寫概括並請雇主核對；薪資門檻依勞動部問答集（2026-04-29 版）與聯合報，以最新公告為準。
