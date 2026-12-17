@@ -26,7 +26,7 @@
 
 ### 2026-12-17｜Derreck（Claude Code 雲端）
 - 做了什麼：新增 `.github/workflows/claude.yml`（Claude GitHub Action）。客服小幫手工單按「交給 Claude」會在本倉庫開 Issue，Claude 修改後開 PR；網站內容沒動。
-- 待確認：倉庫要有 `CLAUDE_CODE_OAUTH_TOKEN` Actions secret 才會動作
+- 待確認：倉庫要有 `ANTHROPIC_API_KEY` Actions secret 才會動作
 - 交代：無
 
 ### 2026-12-14｜Derreck 定期任務
